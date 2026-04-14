@@ -1,28 +1,28 @@
-# 对话输入格式（text）
+# Dialog Input Format (Text)
 
-脚本 `scripts/dialog_tts.py` 支持两种常见格式（可混用）：
+The `scripts/dialog_tts.py` script supports two common formats, and they can be mixed:
 
-1) `Speaker: text`（英文冒号 `:` 或中文冒号 `：` 都可）
+1) `Speaker: text` (both `:` and `：` are accepted)
 
 ```
-Alice: 你好，今天过得怎么样？
-Bob：还不错，你呢？
+Alice: How was your day?
+Bob：Pretty good. How about yours?
 ```
 
 2) `[Speaker] text`
 
 ```
-[旁白] 夜色渐深。
-[Alice] 我们走吧。
+[Narrator] The night is getting deeper.
+[Alice] Let's go.
 ```
 
-续行（同一句的多行文本）：在下一行用缩进（空格或 Tab）即可。
+Continuation lines for the same utterance are supported. Indent the next line with spaces or tabs:
 
 ```
-Alice: 这是一段很长的话，
-  需要分两行写。
+Alice: This is a long sentence
+  that continues on the next line.
 ```
 
-注释与空行：
-- 空行会被忽略
-- 以 `#` 或 `//` 开头的行会被忽略
+Comments and blank lines:
+- Blank lines are ignored.
+- Lines starting with `#` or `//` are ignored.
