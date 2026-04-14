@@ -33,14 +33,14 @@ def parse_kv_list(values: list[str] | None) -> dict[str, str]:
         return result
     for raw in values:
         if "=" not in raw:
-            raise ValueError(f"无效的 --voice 参数：{raw!r}，应为 Speaker=voice")
+            raise ValueError(f"Invalid --voice argument: {raw!r}. Expected Speaker=voice.")
         speaker, voice = raw.split("=", 1)
         speaker = speaker.strip()
         voice = voice.strip()
         if not speaker:
-            raise ValueError(f"无效的 --voice 参数（speaker 为空）：{raw!r}")
+            raise ValueError(f"Invalid --voice argument with empty speaker: {raw!r}")
         if voice not in VOICES:
-            raise ValueError(f"无效的 voice：{voice!r}，可选：{', '.join(VOICES)}")
+            raise ValueError(f"Invalid voice: {voice!r}. Valid options: {', '.join(VOICES)}")
         result[speaker] = voice
     return result
 
@@ -51,22 +51,24 @@ def load_voice_map(path: str | None) -> dict[str, str]:
     voice_map_path = Path(path)
     data = json.loads(voice_map_path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
-        raise ValueError("--voice-map 必须是 JSON object（{speaker: voice}）")
+        raise ValueError("--voice-map must be a JSON object ({speaker: voice}).")
     result: dict[str, str] = {}
     for k, v in data.items():
         if not isinstance(k, str) or not isinstance(v, str):
-            raise ValueError("--voice-map 的键和值都必须是字符串")
+            raise ValueError("--voice-map keys and values must both be strings.")
         if v not in VOICES:
-            raise ValueError(f"--voice-map 中 voice 无效：{v!r}（speaker={k!r}）")
+            raise ValueError(f"Invalid voice in --voice-map: {v!r} (speaker={k!r})")
         result[k] = v
     return result
 
 
 def choose_voice(speaker: str) -> str:
     s = speaker.strip().lower()
-    if s in {"旁白", "narrator"} or "旁白" in s or "narrator" in s:
+    narrator_cn = "\u65c1\u767d"
+    system_cn = "\u7cfb\u7edf"
+    if s in {narrator_cn, "narrator"} or narrator_cn in s or "narrator" in s:
         return "fable"
-    if "系统" in s or "system" in s:
+    if system_cn in s or "system" in s:
         return "alloy"
     digest = hashlib.sha256(speaker.encode("utf-8")).digest()
     return VOICES[digest[0] % len(VOICES)]
@@ -86,7 +88,7 @@ def parse_dialog(text: str) -> list[Utterance]:
         current_speaker = None
         current_lines = []
 
-    # 支持：
+    # Supported formats:
     # 1) Speaker: text   / Speaker：text
     # 2) [Speaker] text
     speaker_colon = re.compile(r"^\s*(?P<speaker>[^:：]{1,80})\s*[:：]\s*(?P<text>.+?)\s*$")
@@ -106,13 +108,13 @@ def parse_dialog(text: str) -> list[Utterance]:
             current_lines = [m.group("text").strip()]
             continue
 
-        # 缩进行视为上一句的续写，否则直接报错（避免静默丢行）
+        # Treat indented lines as continuations to avoid silently dropping text.
         if current_speaker and (raw_line.startswith(" ") or raw_line.startswith("\t")):
             current_lines.append(line.strip())
             continue
 
         raise ValueError(
-            "无法解析的对话行（需要 'Speaker: text' 或 '[Speaker] text'，续行需缩进）：\n"
+            "Could not parse dialog line. Expected 'Speaker: text' or '[Speaker] text'; continuation lines must be indented:\n"
             + line
         )
 
@@ -130,14 +132,14 @@ def run(cmd: list[str], dry_run: bool) -> None:
 def ensure_ffmpeg() -> str:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        raise RuntimeError("未找到 ffmpeg：用于把多段 mp3 拼成单个 mp3（请先安装 ffmpeg）。")
+        raise RuntimeError("ffmpeg not found. Install ffmpeg to concatenate segment MP3 files.")
     return ffmpeg
 
 
 def concat_mp3(ffmpeg: str, inputs: list[Path], output: Path, reencode: bool, dry_run: bool) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     concat_list = output.parent / (output.stem + ".concat.txt")
-    # ffmpeg concat demuxer: 每行 file 'path'
+    # ffmpeg concat demuxer expects one `file 'path'` entry per line.
     concat_list.write_text(
         "\n".join(f"file {shlex.quote(str(p.resolve()))}" for p in inputs) + "\n",
         encoding="utf-8",
@@ -153,58 +155,58 @@ def concat_mp3(ffmpeg: str, inputs: list[Path], output: Path, reencode: bool, dr
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="用 r9s audio speech 把多角色对话合成为单个 mp3（按 speaker 自动/手动选音色）。"
+        description="Use r9s audio speech to turn multi-speaker dialog into a single MP3 with automatic or manual voice assignment."
     )
-    parser.add_argument("-i", "--input", help="对话文本文件路径（不传则从 stdin 读取）")
-    parser.add_argument("-o", "--output", required=True, help="输出 mp3 路径（例如 out.mp3）")
+    parser.add_argument("-i", "--input", help="Path to the dialog text file. Reads from stdin if omitted.")
+    parser.add_argument("-o", "--output", required=True, help="Output MP3 path, for example out.mp3.")
     parser.add_argument(
         "-m",
         "--model",
         default="speech-2.6-turbo",
-        help="TTS 模型（默认：speech-2.6-turbo）",
+        help="TTS model to use. Default: speech-2.6-turbo.",
     )
     parser.add_argument(
         "--voice-map",
-        help="JSON 文件：{ \"Speaker\": \"nova\" }，voice 可选 alloy/echo/fable/onyx/nova/shimmer",
+        help='JSON file such as { "Speaker": "nova" }. Voice must be one of alloy/echo/fable/onyx/nova/shimmer.',
     )
     parser.add_argument(
         "--voice",
         action="append",
         default=[],
-        help="覆盖指定 speaker 的音色（可重复）：例如 --voice \"Alice=nova\"",
+        help='Override a speaker voice. Repeatable, for example --voice "Alice=nova".',
     )
-    parser.add_argument("--speed", type=float, help="语速（0.25~4.0，对应 r9s audio speech -s）")
+    parser.add_argument("--speed", type=float, help="Speech speed, from 0.25 to 4.0, passed to r9s audio speech -s.")
     parser.add_argument(
         "--keep-chunks",
         action="store_true",
-        help="保留分段 mp3（默认会清理临时目录）",
+        help="Keep synthesized segment MP3 files instead of deleting the temporary directory.",
     )
     parser.add_argument(
         "--tmpdir",
         default=None,
-        help="临时目录（默认：<output>.chunks/）",
+        help="Temporary directory. Default: <output>.chunks/",
     )
     parser.add_argument(
         "--no-reencode",
         action="store_true",
-        help="拼接时不重编码（使用 -c copy；更快但更容易因为编码差异失败）",
+        help="Concatenate without re-encoding by using -c copy. Faster, but more likely to fail if chunk encodings differ.",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="只打印将要执行的 r9s/ffmpeg 命令，不实际调用（用于在无 API Key 时检查流程）",
+        help="Print the r9s and ffmpeg commands without executing them. Useful for validating the workflow before using an API key.",
     )
     parser.add_argument(
         "--r9s-bin",
         default=os.environ.get("R9S_BIN", "r9s"),
-        help="r9s 可执行文件名或路径（默认：r9s，可用 env R9S_BIN 覆盖）",
+        help="r9s executable name or path. Default: r9s. Can be overridden with env R9S_BIN.",
     )
     args = parser.parse_args(argv)
 
     raw = Path(args.input).read_text(encoding="utf-8") if args.input else sys.stdin.read()
     utterances = parse_dialog(raw)
     if not utterances:
-        _eprint("未解析到任何对话内容。")
+        _eprint("No dialog content was parsed.")
         return 2
 
     output = Path(args.output)
